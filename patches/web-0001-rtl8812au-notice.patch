@@ -1,0 +1,29 @@
+--- a/web/site/app.js	2026-12-12 13:17:17
++++ b/web/site/app.js	2026-12-12 13:17:24
+@@ -6,6 +6,13 @@
+ const DEBUG = new URLSearchParams(location.search).has('debug');
+ const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId: 0x2357, productId })) // T4U v3, T3U, T3U Plus
+   .concat({ vendorId: 0x0bda, productId: 0xb812 }); // 8812BU
++// Jaguar1 adapters (RTL8812AU / 8811AU / 8821AU), e.g. the ALFA AWUS036ACH (0bda:8812). They are offered in the
++// chooser only so the page can say why they cannot work: the chip has no logic-analyser block, so it cannot
++// stream raw radio samples, and the analog/HDZero decoder needs those (wifi-sdr README, devourer la-capture.md).
++const JAGUAR1 = [0x8812, 0x881a, 0x881b, 0x881c, 0x0811, 0xa811, 0x0821, 0x0820].map((productId) => ({ vendorId: 0x0bda, productId }));
++const isJaguar1 = (d) => JAGUAR1.some((a) => a.vendorId === d.vendorId && a.productId === d.productId);
++const JAGUAR1_TEXT = 'This adapter has an RTL8812AU chip (for example the ALFA AWUS036ACH). That chip cannot send '
++  + 'raw radio samples, so it cannot show FPV video here. Use an adapter with the RTL8812BU chip instead.';
+ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+ const now = () => performance.timeOrigin + performance.now(); // epoch ms, the clock the wasm side stamps with
+ 
+@@ -165,7 +172,11 @@
+     if (!(await pairedAdapters()).length) {
+       if (!fromClick) return;
+       try {
+-        await navigator.usb.requestDevice({ filters: ADAPTERS });
++        const picked = await navigator.usb.requestDevice({ filters: ADAPTERS.concat(JAGUAR1) });
++        if (isJaguar1(picked)) {
++          phase = 'start';
++          return card(JAGUAR1_TEXT, { connect: true });
++        }
+       } catch (e) {
+         if (e.name === 'NotFoundError') {
+           phase = 'start';

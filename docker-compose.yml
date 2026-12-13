@@ -1,0 +1,9 @@
+services:
+  fpvdroid-web:
+    build: .
+    image: fpvdroid-web:latest
+    container_name: fpvdroid-web
+    # Bound to the Mac's loopback only. The browser must use http://localhost (a secure context) for WebUSB.
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
