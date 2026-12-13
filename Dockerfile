@@ -36,6 +36,9 @@ RUN git init fpvDROID \
 WORKDIR /src/fpvDROID
 COPY patches/ /src/overlay-patches/
 RUN for p in /src/overlay-patches/*.patch; do echo "applying $p"; git apply -p1 "$p"; done
+# The ELRS 2.4 GHz monitor: its C++ (built into fpvdroid.wasm by web-0002's CMake change) and its page files.
+COPY elrs/elrs_detect.h elrs/elrs_detect.cpp elrs/elrs_monitor.h elrs/elrs_monitor.cpp /src/fpvDROID/elrs/
+COPY web-overlay/site/ /src/fpvDROID/web/site/
 
 # build-web.sh finds mipsel-linux-gnu-{as,ld,objcopy} by itself. devourer finds the WebUSB libusb that the first
 # step builds with pkg-config. Emscripten 4.0.12's toolchain file no longer copies EM_PKG_CONFIG_PATH into

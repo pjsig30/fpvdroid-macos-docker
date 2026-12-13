@@ -1,0 +1,296 @@
+diff --git a/web/CMakeLists.txt b/web/CMakeLists.txt
+index 06d5156..a58aeb2 100644
+--- a/web/CMakeLists.txt
++++ b/web/CMakeLists.txt
+@@ -48,8 +48,9 @@ add_executable(fpvdroid fpvdroid_web.cpp usb_abort.cpp ${ROOT}/native/radio/radi
+   ${ROOT}/native/radio/frame_gate.cpp ${ROOT}/native/radio/gain_control.cpp ${ROOT}/native/radio/pilots.cpp
+   ${ROOT}/native/radio/recording.cpp ${ROOT}/native/radio/scan.cpp
+   ${ROOT}/native/radio/steps.cpp ${ROOT}/native/radio/sweep.cpp ${ROOT}/native/radio/thread_placement.cpp
+-  ${ROOT}/native/radio/hdz_scan.cpp ${ROOT}/native/radio/hdz_watch.cpp ${ROOT}/native/radio/osd_draw.cpp)
+-target_include_directories(fpvdroid PRIVATE ${ROOT}/native/radio)
++  ${ROOT}/native/radio/hdz_scan.cpp ${ROOT}/native/radio/hdz_watch.cpp ${ROOT}/native/radio/osd_draw.cpp
++  ${ROOT}/elrs/elrs_detect.cpp ${ROOT}/elrs/elrs_monitor.cpp)
++target_include_directories(fpvdroid PRIVATE ${ROOT}/native/radio ${ROOT}/elrs)
+ target_compile_options(fpvdroid PRIVATE -O2 -Wall)
+ target_link_libraries(fpvdroid fpvdroid_dsp hdz_dsp wsdrcore)
+ target_link_directories(fpvdroid PRIVATE ${LIBUSB_PREFIX}/lib)
+diff --git a/web/fpvdroid_web.cpp b/web/fpvdroid_web.cpp
+index ef3bc91..3ff3a2b 100644
+--- a/web/fpvdroid_web.cpp
++++ b/web/fpvdroid_web.cpp
+@@ -12,6 +12,12 @@
+ //   scan [MHZ]           scan, then watch MHZ if found (or anyway), else the pilot being watched / the strongest
+ //   watch MHZ
+ //   test RATE_SEL SECS   stream test (?debug)
++// ELRS 2.4 GHz (elrs/elrs_monitor.h; the video radio is closed while it runs, the two share the adapter):
++//   elrs_open            close the video radio, open the adapter at 2.4 GHz (20 MS/s), watch 2440 MHz
++//   elrs_watch MHZ | elrs_sweep | elrs_gain DB
++//   elrs_capture SECS    save SECS of raw I/Q; it arrives as Module.onCapture(bytes, fs, centre_hz, gain_db)
++//   elrs_close
++// While it is open an "elrs" event (Monitor::json) goes to the page 10 times a second.
+ #include <emscripten.h>
+ #include <emscripten/threading.h>
+ #include <libusb.h>
+@@ -28,6 +34,7 @@
+ #include <string>
+ #include <thread>
+ 
++#include "elrs_monitor.h"
+ #include "radio.h"
+ #include "receiver.h"
+ #include "usbmode.h"
+@@ -35,6 +42,7 @@
+ namespace {
+ 
+ std::unique_ptr<kp::Radio> g_radio;
++std::unique_ptr<elrs::Monitor> g_elrs;
+ std::mutex g_m;
+ std::condition_variable g_cv;
+ std::deque<std::string> g_cmds;
+@@ -139,6 +147,38 @@ void run(const std::string &line) {
+       in >> mhz;
+       g_radio->watch(mhz * 1e6);
+       reply(op, true, "watching");
++    } else if (op == "elrs_open") {
++      g_radio->close();
++      g_elrs->open(2);
++      g_elrs->watch(2440);
++      reply(op, true, "ELRS monitor open");
++    } else if (op == "elrs_close") {
++      g_elrs->close();
++      reply(op, true, "closed");
++    } else if (op == "elrs_watch") {
++      double mhz = 2440;
++      in >> mhz;
++      g_elrs->watch(mhz);
++      reply(op, true, "watching");
++    } else if (op == "elrs_sweep") {
++      g_elrs->sweep();
++      reply(op, true, "sweeping");
++    } else if (op == "elrs_gain") {
++      double db = 30;
++      in >> db;
++      g_elrs->set_gain(db);
++      reply(op, true, "gain set");
++    } else if (op == "elrs_capture") {
++      double secs = 0.5;
++      in >> secs;
++      g_elrs->capture(secs, [](std::vector<int16_t> &&iq, double fs, double centre, double gain) {
++        const size_t bytes = iq.size() * sizeof(int16_t);
++        auto *p = static_cast<uint8_t *>(std::malloc(bytes));
++        std::memcpy(p, iq.data(), bytes);
++        MAIN_THREAD_ASYNC_EM_ASM({ Module.onCapture(HEAPU8.slice($0, $0 + $1), $2, $3, $4); _free($0); }, p,
++                                 bytes, fs, centre, gain);
++      });
++      reply(op, true, "capturing");
+     } else if (op == "test") {
+       int r = 2;
+       double secs = 20;
+@@ -160,6 +200,13 @@ extern "C" {
+ EMSCRIPTEN_KEEPALIVE void kp_init() {
+   if (g_radio) return;
+   g_radio = std::make_unique<kp::Radio>(on_frame);
++  g_elrs = std::make_unique<elrs::Monitor>();
++  std::thread([] {
++    for (;;) {
++      std::this_thread::sleep_for(std::chrono::milliseconds(100));
++      if (g_elrs->is_open()) to_page("{\"ev\":\"elrs\",\"st\":" + g_elrs->json() + "}");
++    }
++  }).detach();
+   std::thread([] {
+     for (;;) {
+       std::unique_lock<std::mutex> l(g_m);
+diff --git a/web/site/app.js b/web/site/app.js
+index 55c072f..7fed158 100644
+--- a/web/site/app.js
++++ b/web/site/app.js
+@@ -65,9 +65,11 @@ function cmd(text) {
+ }
+ worker.onmessage = ({ data: m }) => {
+   if (m.t === 'frame') onFrame(m);
++  else if (m.t === 'capture') window.dispatchEvent(new CustomEvent('elrs-capture', { detail: m }));
+   else if (m.t === 'ev') {
+     const e = JSON.parse(m.json);
+     if (e.ev === 'status') onStatus(e);
++    else if (e.ev === 'elrs') window.dispatchEvent(new CustomEvent('elrs-status', { detail: e.st }));
+     else if (e.ev === 'reply') {
+       log(`< ${e.cmd}: ${e.text}`);
+       waiting.get(e.cmd)?.(e);
+@@ -126,6 +128,7 @@ function setPhase(p) {
+   stage.classList.toggle('watching', watching);
+   $('card').hidden = watching;
+   $('gear').hidden = !watching;
++  $('elrs-btn').hidden = !watching;
+   showOsd(watching && !store.get('osdHidden', false));
+   if (!watching) $('osd-show').hidden = true;
+ }
+@@ -134,6 +137,7 @@ function card(text, { busy = false, connect = false, rescan = false, help = conn
+   $('card').hidden = false;
+   $('card-text').textContent = text;
+   $('connect').hidden = !connect;
++  $('connect-elrs').hidden = !connect;
+   $('rescan').hidden = !rescan;
+   $('card-help').hidden = !help;
+   $('card-progress').hidden = !busy;
+@@ -167,7 +171,8 @@ function waitForAdapter(ms) {
+   });
+ }
+ 
+-async function connect(fromClick) {
++// target: 'video' (the analog receiver) or 'elrs' (the 2.4 GHz ELRS monitor, elrs.js)
++async function connect(fromClick, target = 'video') {
+   try {
+     if (!(await pairedAdapters()).length) {
+       if (!fromClick) return;
+@@ -203,6 +208,7 @@ async function connect(fromClick) {
+       await sleep(300);
+     }
+     switching = false;
++    if (target === 'elrs') return window.dispatchEvent(new CustomEvent('elrs-enter'));
+     card('Starting the radio…', { busy: true });
+     progress($('card-progress'), 0.45, '');
+     const op = await cmd('open');
+@@ -245,7 +251,7 @@ function onStatus(e) {
+   } else if (performance.now() - lastFrameAt > 1000) latencyMs = null;
+   renderDebug();
+ 
+-  if (phase === 'start' || phase === 'connecting') return (prevMode = s.mode);
++  if (phase === 'start' || phase === 'connecting' || phase === 'elrs') return (prevMode = s.mode);
+   if (s.rx_state === 'lost' || s.rx_state === 'error') {
+     cmd('close');
+     return fail(s.rx_state === 'lost' ? 'The adapter was unplugged. Plug it back in and click Connect.'
+@@ -311,6 +317,8 @@ $('pilots').addEventListener('click', (e) => {
+ $('scan').onclick = () => startScan('settings');
+ $('rescan').onclick = () => startScan('card');
+ $('connect').onclick = () => connect(true);
++$('connect-elrs').onclick = () => connect(true, 'elrs');
++$('elrs-btn').onclick = () => window.dispatchEvent(new CustomEvent('elrs-enter'));
+ 
+ // ---- dialogs ----
+ function openDialog(id) {
+@@ -408,6 +416,10 @@ wake();
+ // ---- unplug ----
+ navigator.usb?.addEventListener('disconnect', (e) => {
+   if (switching || phase === 'start' || !ADAPTERS.some((a) => a.productId === e.device.productId)) return;
++  if (phase === 'elrs') {
++    cmd('elrs_close');
++    window.dispatchEvent(new CustomEvent('elrs-left'));
++  }
+   cmd('close');
+   fail('The adapter was unplugged. Plug it back in and click Connect.');
+ });
+@@ -448,6 +460,28 @@ if (DEBUG) {
+   $('dbg-copy').onclick = () => navigator.clipboard?.writeText(`${$('dbg-stats').textContent}\n\n${logLines.join('\n')}`);
+ }
+ 
++// ---- for elrs.js: the ELRS 2.4 GHz monitor shares the worker, the adapter and the start card ----
++window.fpv = {
++  cmd,
++  get phase() { return phase; },
++  enterElrs() {
++    phase = 'elrs';
++    setPhase('elrs');
++    $('card').hidden = true;
++    closeDialogs();
++  },
++  // back from ELRS to the video receiver: open it again and scan
++  async backToVideo() {
++    await cmd('elrs_close');
++    phase = 'connecting';
++    card('Starting the radio…', { busy: true });
++    const op = await cmd('open');
++    if (!op.ok) return fail(`Could not start the adapter: ${op.text}`);
++    startScan('card', store.get('lastMhz', 0));
++  },
++  fail,
++};
++
+ // ---- start ----
+ if (!navigator.usb) {
+   card('fpvDROID needs Chrome or Edge on a computer: this browser cannot reach USB devices (WebUSB).', { help: false });
+diff --git a/web/site/index.html b/web/site/index.html
+index 221e0d5..cf80504 100644
+--- a/web/site/index.html
++++ b/web/site/index.html
+@@ -9,6 +9,7 @@
+ <!-- GitHub Pages cannot send COOP/COEP; this adds them (the first visit reloads once). Must load first. -->
+ <script src="coi-serviceworker.js"></script>
+ <link rel="stylesheet" href="style.css">
++<link rel="stylesheet" href="elrs.css">
+ </head>
+ <body>
+ <div id="stage">
+@@ -28,6 +29,7 @@
+   <button id="gear" class="corner glass" hidden title="Settings" aria-label="Settings">
+     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+   </button>
++  <button id="elrs-btn" class="corner bl glass small" hidden title="ELRS 2.4 GHz monitor">ELRS 2.4</button>
+   <button id="fs" class="corner br glass" title="Full screen (F)" aria-label="Full screen">
+     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path id="fs-icon" d="M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4"/></svg>
+   </button>
+@@ -39,6 +41,7 @@
+     <div id="card-progress" class="progress" hidden><div></div><span></span></div>
+     <div class="actions">
+       <button id="connect" class="primary">Connect</button>
++      <button id="connect-elrs" title="Find ExpressLRS 2.4 GHz control links">ELRS 2.4 GHz</button>
+       <button id="rescan" class="primary" hidden>Scan again</button>
+     </div>
+     <p class="small dim" id="card-help">Plug in your TP-Link Archer T4U v3, T3U or T3U Plus, then click Connect.
+@@ -89,8 +92,35 @@
+     </div>
+   </div>
+ 
++  <!-- ELRS 2.4 GHz monitor (elrs.js) -->
++  <div id="elrs" hidden>
++    <div class="elrs-head">
++      <b>ELRS 2.4 GHz</b>
++      <span class="seg" id="elrs-mode">
++        <button data-mode="watch" class="on">Watch</button><button data-mode="sweep">Sweep band</button>
++      </span>
++      <label class="elrs-ctl" id="elrs-win-ctl">Window
++        <input id="elrs-win" type="range" min="2412" max="2472" step="2" value="2440"><span id="elrs-win-v">2440</span> MHz</label>
++      <label class="elrs-ctl">Gain <input id="elrs-gain" type="range" min="0" max="50" step="1" value="30"><span id="elrs-gain-v">30</span> dB</label>
++      <button id="elrs-capture" title="Save raw I/Q of the window for offline decoding">Capture 0.5 s</button>
++      <button id="elrs-back" class="primary">Back to video</button>
++    </div>
++    <div class="elrs-body">
++      <div class="elrs-plots">
++        <canvas id="elrs-spec"></canvas>
++        <canvas id="elrs-wf"></canvas>
++      </div>
++      <div class="elrs-side">
++        <div id="elrs-link" class="elrs-card"></div>
++        <div id="elrs-hint" class="small dim"></div>
++        <pre id="elrs-stat" class="small dim"></pre>
++      </div>
++    </div>
++  </div>
++
+   <div id="debug" hidden></div>
+ </div>
+ <script type="module" src="app.js"></script>
++<script type="module" src="elrs.js"></script>
+ </body>
+ </html>
+diff --git a/web/site/worker.js b/web/site/worker.js
+index dd7ab77..afa090c 100644
+--- a/web/site/worker.js
++++ b/web/site/worker.js
+@@ -1,7 +1,8 @@
+ // Hosts fpvdroid.wasm (web/fpvdroid_web.cpp). Its main thread serves libusb's proxied WebUSB calls and the stream's
+ // bulk-IN reads; it never blocks.
+ // Page -> worker: {t:'cmd', text}, {t:'ack'} (a frame was painted).
+-// Worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'frame', buf, w, h, ts}, {t:'log', text}.
++// Worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'frame', buf, w, h, ts}, {t:'log', text},
++// {t:'capture', buf, fs, centre, gain} (an ELRS raw capture).
+ import createFpvDroid from './fpvdroid.js';
+ 
+ const queue = [];
+@@ -82,6 +83,7 @@ try {
+     wsdrBulkStop,
+     onEvent: (json) => self.postMessage({ t: 'ev', json }),
+     onFrame: (u8, w, h, ts) => self.postMessage({ t: 'frame', buf: u8.buffer, w, h, ts }, [u8.buffer]),
++    onCapture: (u8, fs, centre, gain) => self.postMessage({ t: 'capture', buf: u8.buffer, fs, centre, gain }, [u8.buffer]),
+     print: (text) => self.postMessage({ t: 'log', text }),
+     printErr: (text) => self.postMessage({ t: 'log', text }),
+   });

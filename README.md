@@ -3,6 +3,9 @@
 This runs [fpvDROID](https://github.com/Auburn/fpvDROID)'s analog FPV receiver as a web app on a Mac. Docker builds
 it and serves it. The app itself runs in Chrome or Edge, which reaches the USB Wi-Fi adapter over WebUSB.
 
+It also adds an **ELRS 2.4 GHz monitor**: the same adapter, tuned to 2.4 GHz, finds ExpressLRS control links and
+shows their packet rate, modulation, channels and signal level ([below](#elrs-24-ghz-monitor)).
+
 ```
  Docker (build + serve)                  Chrome / Edge on the Mac
  ┌──────────────────────────┐  http://   ┌───────────────────────────────────────────┐   WebUSB   ┌──────────────┐
@@ -54,8 +57,51 @@ Stop it with `docker compose down`.
 - The web version watches at **20 MS/s** (the most WebUSB carries), so **analog video only**. HDZero needs 40 MS/s,
   which only the Android app reaches.
 - macOS needs no driver setup.
-- To build a different fpvDROID commit: `docker compose build --build-arg FPVDROID_REF=<commit>`. The notice patch
-  may then need updating.
+- To build a different fpvDROID commit: `docker compose build --build-arg FPVDROID_REF=<commit>`. The patches may
+  then need updating.
+
+## ELRS 2.4 GHz monitor
+
+Click **ELRS 2.4 GHz** on the start card (or the **ELRS 2.4** button while watching video). The adapter leaves the
+video receiver and listens at 2.4 GHz; **Back to video** returns to it.
+
+What it shows:
+
+- **Spectrum and waterfall** of 2398–2486 MHz, relative to the adapter's noise floor, with Wi-Fi channels 1, 6 and
+  11 marked. **Watch** listens to one 18 MHz window (choose it with the Window slider); **Sweep band** steps through
+  the whole band in four windows.
+- **The ELRS link**, once it has heard enough packets (2–6 s): packet rate (50, 150, 250, 333, 500 Hz, or F500 /
+  F1000), modulation (LoRa and its spreading factor and bandwidth, or FLRC), airtime, packets heard per second,
+  channels heard and their spacing, signal over the noise floor, and a second power level when it hears both ends of
+  the link (handset and receiver telemetry).
+- **Capture 0.5 s** saves raw I/Q of the window (`.cs16`: int16 I,Q, and a `.json` with the frequency and the link
+  found) for decoding offline.
+
+How it finds a link (`elrs/elrs_detect.h`): 256-point FFTs (12.8 µs each) find narrow bursts and follow each one
+for its length. A LoRa packet's centre climbs steadily and wraps once per symbol, which gives its chirp slope and
+symbol time, and so its bandwidth and spreading factor. ELRS sends on a fixed time grid while it hops, so the
+packets' start times line up on its packet period, whichever channels the window happens to hear. Bluetooth and
+Wi-Fi don't.
+
+Limits:
+
+- A 20 MS/s window covers about a quarter of ELRS's 80 MHz, so it hears about a quarter of the packets. That is
+  plenty for recognising the link, but not for counting packet loss.
+- **Packet contents are not decoded** (sticks, switches, telemetry values). That needs LoRa/FLRC demodulation plus
+  your binding phrase to follow the hop sequence and check the CRC. The captures are there to build and check that
+  against your own link.
+- Signal levels are relative: the chip has no calibrated power reading. If **Overload** shows, lower the gain.
+- 900 MHz ELRS is out of reach: the adapter covers 2.4 and 5 GHz only.
+
+Tests (no hardware): `elrs/tests/elrs_sim_test.cpp` simulates a 20 MS/s window with a hopping ELRS link (LoRa
+SF5–SF8 at 500/250/150/50 Hz, FLRC at 1000/500 Hz, a weak link), Bluetooth, Wi-Fi and noise:
+
+```sh
+c++ -std=c++20 -O2 -Ielrs elrs/tests/elrs_sim_test.cpp elrs/elrs_detect.cpp -o /tmp/elrs_sim_test && /tmp/elrs_sim_test
+```
+
+All 27 cases pass. The detector takes about 30 % of one core at 20 MS/s (native; somewhat more in WebAssembly). It has
+not been tried on a real ELRS transmitter yet.
 
 ## Files
 
@@ -66,5 +112,8 @@ Stop it with `docker compose down`.
 | `docker-compose.yml` | One service on `127.0.0.1:8080`. |
 | `start-macos.sh` | Builds and starts the container, waits for it, opens Chrome/Edge. |
 | `patches/web-0001-rtl8812au-notice.patch` | Tells RTL8812AU users (such as AWUS036ACH owners) why their adapter cannot work. |
+| `patches/web-0002-elrs-monitor.patch` | Adds the ELRS monitor to fpvDROID's web build: its commands and 10 Hz updates (`web/fpvdroid_web.cpp`), its sources (`web/CMakeLists.txt`), the capture relay (`worker.js`), the ELRS screen's markup (`index.html`) and the hooks in `app.js`. |
+| `elrs/` | The ELRS detector (`elrs_detect.*`), the 2.4 GHz monitor around wifi-sdr's `Receiver` (`elrs_monitor.*`), and the simulation test. |
+| `web-overlay/site/` | The ELRS screen: `elrs.js`, `elrs.css`. |
 
 License: fpvDROID is GPL-2.0, and so is anything built from it here.

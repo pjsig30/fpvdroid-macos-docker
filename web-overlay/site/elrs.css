@@ -1,0 +1,49 @@
+/* ELRS 2.4 GHz monitor (elrs.js) */
+#elrs-btn { right: 58px; width: auto; padding: 0 12px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  color: #fff; }
+#card .actions button:not(.primary) { border: 1px solid var(--line); background: transparent; padding: 7px 14px;
+  border-radius: 999px; cursor: pointer; }
+#card .actions button:not(.primary):hover { background: rgba(255, 255, 255, 0.08); }
+
+#elrs { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; background: #111214;
+  user-select: none; }
+.elrs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px;
+  border-bottom: 1px solid var(--line); background: var(--panel); }
+.elrs-head b { font-size: 15px; letter-spacing: 0.02em; }
+.elrs-head button:not(.primary) { border: 1px solid var(--line); background: transparent; padding: 5px 12px;
+  border-radius: 999px; cursor: pointer; }
+.elrs-head button:not(.primary):hover { background: rgba(255, 255, 255, 0.08); }
+.elrs-head button:disabled { opacity: 0.5; cursor: default; }
+.elrs-head .primary { margin-left: auto; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0 !important; border-radius: 0 !important; padding: 5px 12px; background: transparent; }
+.seg button.on { background: rgba(138, 180, 248, 0.22) !important; color: #fff; }
+.elrs-ctl { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.elrs-ctl input { width: 130px; accent-color: var(--accent); }
+.elrs-ctl span { color: var(--text); min-width: 2.6em; text-align: right; }
+
+.elrs-body { flex: 1; display: grid; grid-template-columns: 1fr 300px; min-height: 0; }
+.elrs-plots { display: grid; grid-template-rows: 42% 58%; min-height: 0; min-width: 0; padding: 8px 0 8px 8px; gap: 6px; }
+.elrs-plots canvas { width: 100%; height: 100%; display: block; background: #0b0c0e; border-radius: 6px; }
+.elrs-side { padding: 10px 12px; overflow: auto; border-left: 1px solid rgba(255, 255, 255, 0.06); user-select: text; }
+.elrs-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+  margin-bottom: 10px; }
+.elrs-card h2 { margin: 0 0 2px; font-size: 17px; }
+.elrs-card .sub { color: var(--dim); margin-bottom: 10px; }
+.elrs-card .found h2 { color: var(--good); }
+.elrs-card dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-variant-numeric: tabular-nums; }
+.elrs-card dt { color: var(--dim); }
+.elrs-card dd { margin: 0; text-align: right; color: #fff; }
+.conf { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin: 10px 0 4px; }
+.conf div { height: 100%; background: var(--good); }
+.pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--mid); margin-right: 6px;
+  animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+#elrs-hint { margin: 0 2px 10px; line-height: 1.5; }
+#elrs-stat { margin: 0; white-space: pre-wrap; font: 11px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.warn { color: var(--bad); font-weight: 600; }
+
+@media (max-width: 820px) {
+  .elrs-body { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  .elrs-side { border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.06); max-height: 40vh; }
+}
