@@ -11,10 +11,7 @@ Ten projekt bierze [fpvDROID](https://github.com/Auburn/fpvDROID), androidowy od
 - dodaje **monitor ELRS 2,4 GHz** (eksperymentalny), który wykrywa łącza sterowania ExpressLRS na tej samej karcie;
 - wyjaśnia posiadaczom **ALFA AWUS036ACH**, dlaczego ta karta nie zadziała.
 
-> **Czy to hakowanie?** Nie bardzo. Analogowy obraz FPV (i HDZero) jest nadawany **bez szyfrowania**: każdy
-> odbiornik ustawiony na ten kanał pokazuje obraz. Dokładnie tak działają gogle widzów na zawodach. Niczego się tu
-> nie łamie ani nie obchodzi. Sprytne jest tylko to, że karta Wi-Fi zamienia się w odbiornik, który odbiera sygnał
-> wideo. Zobacz [uwagi prawne](#uwagi-prawne).
+
 
 ---
 
@@ -233,16 +230,6 @@ c++ -std=c++20 -O2 -Ielrs elrs/tests/elrs_sim_test.cpp elrs/elrs_detect.cpp -o /
 
 ---
 
-## Uwagi prawne
-
-- Odbiór analogowego FPV to codzienność widzów, organizatorów zawodów i znajomych pilotów. Dokładnie do tego
-  powstał fpvDROID. Oglądaj **własne** drony albo cudze **za zgodą** ich właścicieli (np. na zawodach).
-- Nagrywanie, udostępnianie lub wykorzystywanie cudzej transmisji bez zgody może być niezgodne z prawem.
-  W Polsce m.in. art. 267 § 3 Kodeksu karnego dotyczy posługiwania się urządzeniem w celu uzyskania informacji,
-  do której nie jest się uprawnionym, a komunikację radiową chroni tajemnica komunikacji. Inne kraje mają podobne
-  przepisy.
-- Projekt **tylko odbiera**: układ nie potrafi nadawać dowolnych sygnałów i nic tutaj nie zagłusza, nie przejmuje
-  ani nie zakłóca drona czy jego łącza sterowania.
 
 ---
 
