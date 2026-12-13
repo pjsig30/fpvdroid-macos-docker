@@ -20,6 +20,7 @@
 .seg button.on { background: rgba(138, 180, 248, 0.22) !important; color: #fff; }
 .elrs-ctl { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .elrs-ctl input { width: 130px; accent-color: var(--accent); }
+.elrs-ctl input[type=checkbox] { width: auto; margin: 0; }
 .elrs-ctl span { color: var(--text); min-width: 2.6em; text-align: right; }
 
 .elrs-body { flex: 1; display: grid; grid-template-columns: 1fr 300px; min-height: 0; }

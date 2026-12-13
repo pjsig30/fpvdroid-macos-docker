@@ -153,6 +153,7 @@ int main(int argc, char **argv) {
       {"150 Hz LoRa SF7", {true, true, 7, 20.0 / 3}, true, 20.0 / 3, 7, true},
       {"50 Hz LoRa SF8", {true, true, 8, 20.0, 20, true, true, 6}, true, 20.0, 8, true},
       {"250 Hz LoRa SF6, weak (10 dB)", {true, true, 6, 4.0, 10}, true, 4.0, 6, true},
+      {"500 Hz LoRa SF5, handset close (60 dB)", {true, true, 5, 2.0, 60}, true, 2.0, 5, true},
       {"F1000 (FLRC)", {true, false, 0, 1.0}, true, 1.0, 0, false},
       {"F500 (FLRC)", {true, false, 0, 2.0}, true, 2.0, 0, false},
       {"no ELRS: Bluetooth + Wi-Fi only", {false}, false, 0, 0, false},
@@ -168,7 +169,7 @@ int main(int argc, char **argv) {
       if (ok && c.found) {
         ok = std::fabs(L.period_ms - c.period) < 0.02 * c.period && L.chirp == c.chirp && (!c.chirp || L.sf == c.sf);
       }
-      std::printf("%s %-34s seed %u: found %d mode \"%s\" period %.3f ms sf %d bw %.2f MHz dur %.3f ms "
+      std::printf("%s %-40s seed %u: found %d mode \"%s\" period %.3f ms sf %d bw %.2f MHz dur %.3f ms "
                   "coh %.2f conf %.2f n %d ch %d spacing %.2f power main %.1f other %.1f dB (%.0f%%)\n",
                   ok ? "PASS" : "FAIL", c.name, seed, L.found, L.mode.c_str(), L.period_ms, L.sf, L.bw_mhz,
                   L.dur_ms, L.coherence, L.confidence, L.n, L.channels, L.spacing_mhz, L.main_db, L.other_db,

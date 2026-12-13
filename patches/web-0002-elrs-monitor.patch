@@ -15,7 +15,7 @@ index 06d5156..a58aeb2 100644
  target_link_libraries(fpvdroid fpvdroid_dsp hdz_dsp wsdrcore)
  target_link_directories(fpvdroid PRIVATE ${LIBUSB_PREFIX}/lib)
 diff --git a/web/fpvdroid_web.cpp b/web/fpvdroid_web.cpp
-index ef3bc91..3ff3a2b 100644
+index ef3bc91..16016c2 100644
 --- a/web/fpvdroid_web.cpp
 +++ b/web/fpvdroid_web.cpp
 @@ -12,6 +12,12 @@
@@ -24,7 +24,7 @@ index ef3bc91..3ff3a2b 100644
  //   test RATE_SEL SECS   stream test (?debug)
 +// ELRS 2.4 GHz (elrs/elrs_monitor.h; the video radio is closed while it runs, the two share the adapter):
 +//   elrs_open            close the video radio, open the adapter at 2.4 GHz (20 MS/s), watch 2440 MHz
-+//   elrs_watch MHZ | elrs_sweep | elrs_gain DB
++//   elrs_watch MHZ | elrs_sweep | elrs_gain DB | elrs_gain auto
 +//   elrs_capture SECS    save SECS of raw I/Q; it arrives as Module.onCapture(bytes, fs, centre_hz, gain_db)
 +//   elrs_close
 +// While it is open an "elrs" event (Monitor::json) goes to the page 10 times a second.
@@ -47,7 +47,7 @@ index ef3bc91..3ff3a2b 100644
  std::mutex g_m;
  std::condition_variable g_cv;
  std::deque<std::string> g_cmds;
-@@ -139,6 +147,38 @@ void run(const std::string &line) {
+@@ -139,6 +147,42 @@ void run(const std::string &line) {
        in >> mhz;
        g_radio->watch(mhz * 1e6);
        reply(op, true, "watching");
@@ -68,9 +68,13 @@ index ef3bc91..3ff3a2b 100644
 +      g_elrs->sweep();
 +      reply(op, true, "sweeping");
 +    } else if (op == "elrs_gain") {
-+      double db = 30;
-+      in >> db;
-+      g_elrs->set_gain(db);
++      std::string v;
++      in >> v;
++      if (v == "auto") {
++        g_elrs->set_auto_gain();
++      } else {
++        g_elrs->set_gain(std::atof(v.c_str()));
++      }
 +      reply(op, true, "gain set");
 +    } else if (op == "elrs_capture") {
 +      double secs = 0.5;
@@ -86,7 +90,7 @@ index ef3bc91..3ff3a2b 100644
      } else if (op == "test") {
        int r = 2;
        double secs = 20;
-@@ -160,6 +200,13 @@ extern "C" {
+@@ -160,6 +204,13 @@ extern "C" {
  EMSCRIPTEN_KEEPALIVE void kp_init() {
    if (g_radio) return;
    g_radio = std::make_unique<kp::Radio>(on_frame);
@@ -209,7 +213,7 @@ index 55c072f..7fed158 100644
  if (!navigator.usb) {
    card('fpvDROID needs Chrome or Edge on a computer: this browser cannot reach USB devices (WebUSB).', { help: false });
 diff --git a/web/site/index.html b/web/site/index.html
-index 221e0d5..cf80504 100644
+index 221e0d5..bbc1a71 100644
 --- a/web/site/index.html
 +++ b/web/site/index.html
 @@ -9,6 +9,7 @@
@@ -236,7 +240,7 @@ index 221e0d5..cf80504 100644
        <button id="rescan" class="primary" hidden>Scan again</button>
      </div>
      <p class="small dim" id="card-help">Plug in your TP-Link Archer T4U v3, T3U or T3U Plus, then click Connect.
-@@ -89,8 +92,35 @@
+@@ -89,8 +92,36 @@
      </div>
    </div>
  
@@ -250,6 +254,7 @@ index 221e0d5..cf80504 100644
 +      <label class="elrs-ctl" id="elrs-win-ctl">Window
 +        <input id="elrs-win" type="range" min="2412" max="2472" step="2" value="2440"><span id="elrs-win-v">2440</span> MHz</label>
 +      <label class="elrs-ctl">Gain <input id="elrs-gain" type="range" min="0" max="50" step="1" value="30"><span id="elrs-gain-v">30</span> dB</label>
++      <label class="elrs-ctl" title="Lower the gain while a strong signal overloads the adapter"><input id="elrs-auto" type="checkbox" checked> Auto</label>
 +      <button id="elrs-capture" title="Save raw I/Q of the window for offline decoding">Capture 0.5 s</button>
 +      <button id="elrs-back" class="primary">Back to video</button>
 +    </div>

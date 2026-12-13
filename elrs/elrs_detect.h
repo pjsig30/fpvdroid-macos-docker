@@ -78,7 +78,8 @@ public:
     double other_share = 0;
     std::string mode;                   // e.g. "500 Hz (LoRa SF5)"
   };
-  Link analyse(double now_s) const;
+  // prefer_period_ms: the period of a link already found; it is kept on weaker evidence (hysteresis)
+  Link analyse(double now_s, double prefer_period_ms = 0) const;
 
 private:
   struct Active {
@@ -119,6 +120,9 @@ private:
   std::vector<float> _row_max;            // the waterfall row being built
   int64_t _row_frames = 0;
   std::deque<std::vector<int8_t>> _rows;  // finished rows, -1: no data
+  // the last link found, shown for kHoldS after the analysis last found it (it flickers near its thresholds)
+  Link _held;
+  double _held_at = -1;
 };
 
 }  // namespace elrs

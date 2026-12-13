@@ -64,6 +64,7 @@ void Monitor::open(int rate_sel, int fd) {
   _det.reset();
   _banks = 0;
   _dropped = 0;
+  _auto_gain = true;
   _run = true;
   _dsp = std::thread([this] { dsp_loop(); });
   _rx->start([this](const uint8_t *b, size_t n, const wsdr::BankMeta &m) { on_bank(b, n, m); });
@@ -109,11 +110,16 @@ void Monitor::sweep() {
 }
 
 void Monitor::set_gain(double db) {
+  _auto_gain = false;
+  apply_gain(db);
+}
+
+void Monitor::apply_gain(double db) {
   _gain_db = std::clamp(db, 0.0, _gain_max > 0 ? _gain_max : 60.0);
   if (!_rx) return;
   auto s = _rx->settings();
   s.gain_db = _gain_db;
-  _rx->set(s);
+  _rx->set(s);  // the 8812BU takes a gain change while it streams, without a restart
 }
 
 void Monitor::capture(double seconds, CaptureSink sink) {
@@ -148,6 +154,9 @@ void Monitor::on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
 void Monitor::dsp_loop() {
   std::vector<cf> iq;
   double busy = 0, t_mark = steady_s();
+  // automatic gain: clipped banks per half second, and when the samples were last strong
+  int ag_banks = 0, ag_clipped = 0;
+  double ag_mark = t_mark, ag_changed = t_mark, ag_loud = t_mark;
   for (;;) {
     Bank b;
     {
@@ -196,6 +205,22 @@ void Monitor::dsp_loop() {
       if (_spare.size() < kQueueMax) _spare.push_back(std::move(b.data));
     }
     const double t1 = steady_s();
+    if (_auto_gain) {
+      ag_banks++;
+      if (peak >= 2040) ag_clipped++;
+      if (peak >= 500) ag_loud = t1;  // a quarter of full scale: room for ~12 dB more, not for a step up
+      if (t1 - ag_mark >= 0.5) {
+        if (ag_clipped * 200 > ag_banks && _gain_db > 0) {
+          apply_gain(_gain_db - 4);
+          ag_changed = t1;
+        } else if (t1 - ag_loud > 3 && t1 - ag_changed > 3 && _gain_db < 40) {
+          apply_gain(_gain_db + 2);
+          ag_changed = t1;
+        }
+        ag_banks = ag_clipped = 0;
+        ag_mark = t1;
+      }
+    }
     busy += t1 - t0;
     if (t1 - t_mark >= 1.0) {
       _load = busy / (t1 - t_mark);
@@ -218,11 +243,11 @@ std::string Monitor::json() {
   char head[512];
   std::snprintf(head, sizeof head,
                 "{\"open\":%s,\"usb3\":%s,\"chip\":%s,\"rx_state\":%s,\"rx_error\":%s,\"mode\":\"%s\","
-                "\"watch_mhz\":%.1f,\"msps\":%.0f,\"gain_db\":%.1f,\"gain_max\":%.1f,\"banks\":%llu,\"dropped\":%llu,"
+                "\"watch_mhz\":%.1f,\"msps\":%.0f,\"gain_db\":%.1f,\"gain_max\":%.1f,\"auto_gain\":%s,\"banks\":%llu,\"dropped\":%llu,"
                 "\"restarts\":%llu,\"load\":%.2f,\"capturing\":%s,",
                 _open ? "true" : "false", _usb3 ? "true" : "false", jstr(_chip).c_str(), jstr(rx_state).c_str(),
-                jstr(rx_error).c_str(), _mode.load(), _watch_mhz, wsdr::Receiver::rate_of(_rate_sel) / 1e6, _gain_db,
-                _gain_max, static_cast<unsigned long long>(_banks.load()),
+                jstr(rx_error).c_str(), _mode.load(), _watch_mhz, wsdr::Receiver::rate_of(_rate_sel) / 1e6, _gain_db.load(),
+                _gain_max, _auto_gain ? "true" : "false", static_cast<unsigned long long>(_banks.load()),
                 static_cast<unsigned long long>(_dropped.load()), static_cast<unsigned long long>(restarts),
                 _load.load(), [&] {
                   std::lock_guard<std::mutex> l(_cm);

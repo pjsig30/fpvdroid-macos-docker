@@ -46,7 +46,10 @@ public:
   bool is_open() const { return _open; }
   void watch(double mhz);
   void sweep();
-  void set_gain(double db);  // fixed gain, dB (0..gain_max)
+  void set_gain(double db);  // fixed gain, dB (0..gain_max); turns automatic gain off
+  // Automatic gain (on after open()): down 4 dB while the ADC clips (a handset next to the adapter overloads it,
+  // and clipping smears every packet across the band), back up 2 dB at a time after 3 s without strong signals.
+  void set_auto_gain() { _auto_gain = true; }
   void capture(double seconds, CaptureSink sink);
   std::string json();
 
@@ -59,6 +62,7 @@ private:
   };
   void on_bank(const uint8_t *b, size_t n, const wsdr::BankMeta &m);
   void dsp_loop();
+  void apply_gain(double db);  // (any thread)
 
   std::unique_ptr<wsdr::Receiver> _rx;
   Detector _det;
@@ -72,7 +76,9 @@ private:
   std::atomic<double> _load{0};
   std::atomic<const char *> _mode{"idle"};  // (read by the status thread)
   std::string _chip;
-  double _watch_mhz = 2440, _gain_db = 30, _gain_max = 0;
+  double _watch_mhz = 2440, _gain_max = 0;
+  std::atomic<double> _gain_db{30};
+  std::atomic<bool> _auto_gain{true};
   int _rate_sel = 2;
   bool _usb3 = false;
   // capture

@@ -22,7 +22,7 @@ window.addEventListener('elrs-enter', async () => {
     return fpv().fail(`Could not start the ELRS monitor: ${r.text}`);
   }
   setMode('watch');
-  fpv().cmd(`elrs_gain ${$('elrs-gain').value}`);
+  fpv().cmd($('elrs-auto').checked ? 'elrs_gain auto' : `elrs_gain ${$('elrs-gain').value}`);
 });
 function leave() {
   active = false;
@@ -45,7 +45,12 @@ $('elrs-mode').addEventListener('click', (e) => e.target.dataset.mode && setMode
 $('elrs-win').oninput = () => ($('elrs-win-v').textContent = $('elrs-win').value);
 $('elrs-win').onchange = () => setMode('watch');
 $('elrs-gain').oninput = () => ($('elrs-gain-v').textContent = $('elrs-gain').value);
-$('elrs-gain').onchange = () => fpv().cmd(`elrs_gain ${$('elrs-gain').value}`);
+$('elrs-gain').onchange = () => {
+  $('elrs-auto').checked = false; // a gain set by hand turns automatic gain off
+  fpv().cmd(`elrs_gain ${$('elrs-gain').value}`);
+};
+$('elrs-auto').onchange = () =>
+  fpv().cmd($('elrs-auto').checked ? 'elrs_gain auto' : `elrs_gain ${$('elrs-gain').value}`);
 $('elrs-capture').onclick = () => {
   if (mode !== 'watch') setMode('watch');
   $('elrs-capture').disabled = true;
@@ -76,6 +81,11 @@ window.addEventListener('elrs-status', ({ detail }) => {
   if (!active) return;
   st = detail;
   if (st.gain_max && +$('elrs-gain').max !== Math.floor(st.gain_max)) $('elrs-gain').max = Math.floor(st.gain_max);
+  if (st.auto_gain && document.activeElement !== $('elrs-gain')) {
+    // automatic gain: the slider follows what it chose
+    $('elrs-gain').value = Math.round(st.gain_db);
+    $('elrs-gain-v').textContent = Math.round(st.gain_db);
+  }
   if (st.rx_state === 'lost' || st.rx_state === 'error') {
     leave();
     fpv().cmd('elrs_close');
@@ -235,7 +245,9 @@ function renderLink() {
   const mod = L.chirp ? `LoRa SF${L.sf} · ${Math.round(L.bw_mhz * 1000)} kHz` : `FLRC · ~${L.bw_mhz.toFixed(1)} MHz`;
   const second = L.other_share > 0
     ? `<dt>Second transmitter</dt><dd>+${L.other_db.toFixed(0)} dB · ${(100 * L.other_share).toFixed(0)} %</dd>` : '';
-  el.innerHTML = '<div class="found"><h2>ELRS link</h2></div>' +
+  const held = L.age_s > 0.5; // not found in the latest analysis: the last one, kept for a few seconds
+  el.innerHTML = `<div class="${held ? '' : 'found'}"><h2>ELRS link</h2></div>` +
+    (held ? `<div class="small dim">last heard ${L.age_s.toFixed(0)} s ago</div>` : '') +
     `<div class="sub">${L.mode}</div><dl>` +
     `<dt>Packet rate</dt><dd>${L.rate_hz.toFixed(L.rate_hz < 200 ? 1 : 0)} Hz <span class="dim">(${L.period_ms.toFixed(2)} ms)</span></dd>` +
     `<dt>Modulation</dt><dd>${mod}</dd>` +
@@ -259,9 +271,11 @@ function renderStat() {
   const lines = [
     `${st.chip || 'adapter'} · USB ${st.usb3 ? '3' : '2'} · ${st.msps} MS/s · ${st.mode}`,
     st.mode === 'watch' ? `window ${(d.centre_mhz - 9.2).toFixed(0)}–${(d.centre_mhz + 9.2).toFixed(0)} MHz` : 'band 2402–2482 MHz',
-    `gain ${st.gain_db.toFixed(0)} dB · noise floor ${d.floor_db.toFixed(1)} dB (ADC)`,
+    `gain ${st.gain_db.toFixed(0)} dB${st.auto_gain ? ' (auto)' : ''} · noise floor ${d.floor_db.toFixed(1)} dB (ADC)`,
     `DSP ${(100 * st.load).toFixed(0)} % · banks ${st.banks} · dropped ${st.dropped} · restarts ${st.restarts}`,
   ];
-  $('elrs-stat').innerHTML = (d.clip ? '<span class="warn">Overload: lower the gain</span>\n' : '') +
+  $('elrs-stat').innerHTML = (d.clip
+    ? `<span class="warn">${st.auto_gain ? 'Overload: lowering the gain' : 'Overload: lower the gain, or turn on Auto'}</span>\n`
+    : '') +
     lines.map((l) => l.replace(/</g, '&lt;')).join('\n');
 }

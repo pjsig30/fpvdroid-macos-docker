@@ -90,17 +90,21 @@ Limits:
 - **Packet contents are not decoded** (sticks, switches, telemetry values). That needs LoRa/FLRC demodulation plus
   your binding phrase to follow the hop sequence and check the CRC. The captures are there to build and check that
   against your own link.
-- Signal levels are relative: the chip has no calibrated power reading. If **Overload** shows, lower the gain.
+- Signal levels are relative: the chip has no calibrated power reading. **Auto** gain (on by default) turns the
+  gain down while a strong signal overloads the adapter (a handset right next to it), and back up when it's quiet.
+- A link stays on the card for 5 s after the last analysis that found it ("last heard … ago"), so it doesn't
+  flicker when the evidence is borderline.
 - 900 MHz ELRS is out of reach: the adapter covers 2.4 and 5 GHz only.
 
 Tests (no hardware): `elrs/tests/elrs_sim_test.cpp` simulates a 20 MS/s window with a hopping ELRS link (LoRa
-SF5–SF8 at 500/250/150/50 Hz, FLRC at 1000/500 Hz, a weak link), Bluetooth, Wi-Fi and noise:
+SF5–SF8 at 500/250/150/50 Hz, FLRC at 1000/500 Hz, a weak link, a handset 60 dB over the noise), Bluetooth, Wi-Fi
+and noise:
 
 ```sh
 c++ -std=c++20 -O2 -Ielrs elrs/tests/elrs_sim_test.cpp elrs/elrs_detect.cpp -o /tmp/elrs_sim_test && /tmp/elrs_sim_test
 ```
 
-All 27 cases pass. The detector takes about 30 % of one core at 20 MS/s (native; somewhat more in WebAssembly). It has
+All 30 cases pass. The detector takes about 30 % of one core at 20 MS/s (native; somewhat more in WebAssembly). It has
 not been tried on a real ELRS transmitter yet.
 
 ## Files

@@ -12,7 +12,8 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kMaxBurstS = 14e-3;  // longer than any ELRS packet (50 Hz SF8: ~11 ms): ended there
-constexpr double kWideMhz = 4.0;      // wider than this is not a narrowband packet (Wi-Fi)
+constexpr double kWideMhz = 4.0;       // wider than this is not a narrowband packet (Wi-Fi)
+constexpr float kTrim = 158.49f;       // 10^(22/10): a run is cut where it falls 22 dB below its peak
 // For exponential (chi-square, 2 dof) noise power, the 25th percentile is 0.2877 of the mean.
 constexpr float kP25ToMean = 1.0f / 0.28768f;
 
@@ -83,6 +84,8 @@ void Detector::reset() {
   _row_max.assign(_nbins, -1);
   _row_frames = 0;
   _rows.clear();
+  _held = Link{};
+  _held_at = -1;
 }
 
 void Detector::fft(cf *a) const {
@@ -207,6 +210,23 @@ void Detector::process(const cf *x, size_t n, double fs, double centre_hz, uint3
         e++;
       }
       r.centroid = psum > 0 ? static_cast<float>(wsum / psum) : static_cast<float>(s);
+      // A strong signal (a handset next to the adapter: 50-60 dB over the floor) lights many bins either side
+      // through the FFT window's sidelobes, which would make each packet look several MHz wide (Wi-Fi). Keep only
+      // the bins within 22 dB of the run's peak, around the peak.
+      if (r.peak > thr * kTrim) {
+        const float cut = r.peak / kTrim;
+        int pk = r.lo;
+        for (int k = r.lo; k <= r.hi; k++)
+          if (row[k] > row[pk]) pk = k;
+        int a = pk, z = pk;
+        while (a - 1 >= r.lo && row[a - 1] > cut) a--;
+        while (z + 1 <= r.hi && row[z + 1] > cut) z++;
+        wsum = psum = 0;
+        for (int k = a; k <= z; k++) wsum += static_cast<double>(row[k]) * k, psum += row[k];
+        r.lo = a;
+        r.hi = z;
+        r.centroid = static_cast<float>(wsum / psum);
+      }
       // a lone hot bin is noise more often than not (thousands a second at this threshold): it only counts when
       // it is well over the threshold
       if (r.hi > r.lo || r.peak > 4 * thr) runs.push_back(r);
@@ -388,7 +408,7 @@ std::vector<Burst> Detector::bursts() const {
   return {_done.begin(), _done.end()};
 }
 
-Detector::Link Detector::analyse(double /*now_s*/) const {
+Detector::Link Detector::analyse(double /*now_s*/, double prefer_period_ms) const {
   // the last keep_s seconds of the run in hand (the newest burst's gen); with a sweep, of each run
   std::vector<Burst> all;
   {
@@ -461,7 +481,8 @@ Detector::Link Detector::analyse(double /*now_s*/) const {
         const double v = coherence(P);
         if (v > c) c = v, at = P;
       }
-      if (c >= 0.6) period = at, coh = c;
+      const bool kept = prefer_period_ms > 0 && std::fabs(ps[i] - prefer_period_ms) < 0.01 * prefer_period_ms;
+      if (c >= (kept ? 0.45 : 0.6)) period = at, coh = c;
     }
     if (!period) continue;
 
@@ -561,8 +582,22 @@ Detector::Link Detector::analyse(double /*now_s*/) const {
 }
 
 std::string Detector::json(double now_s) {
-  const Link L = analyse(now_s);
+  constexpr double kHoldS = 5;
+  double prefer = 0;
+  {
+    std::lock_guard<std::mutex> l(_m);
+    if (_held.found && now_s - _held_at < kHoldS) prefer = _held.period_ms;
+  }
+  Link L = analyse(now_s, prefer);
   std::lock_guard<std::mutex> l(_m);
+  double age = 0;
+  if (L.found) {
+    _held = L;
+    _held_at = now_s;
+  } else if (_held.found && now_s - _held_at < kHoldS) {
+    L = _held;
+    age = now_s - _held_at;
+  }
   std::string o = "{\"centre_mhz\":" + num(_centre / 1e6, 1) + ",\"fs_msps\":" + num(_fs / 1e6, 1) +
                   ",\"floor_db\":" + num(db(_floor), 1) + ",\"lo_mhz\":" + num(_s.span_lo_mhz, 2) +
                   ",\"bin_mhz\":" + num(_s.bin_mhz, 3) + ",\"clip\":" + (_clip_peak ? "true" : "false") +
@@ -599,7 +634,8 @@ std::string Detector::json(double now_s) {
          ",\"seen_per_s\":" + num(L.seen_per_s, 1) + ",\"n\":" + std::to_string(L.n) + ",\"channels\":" +
          std::to_string(L.channels) + ",\"spacing_mhz\":" + num(L.spacing_mhz, 2) + ",\"main_db\":" +
          num(L.main_db, 1) + ",\"other_db\":" + num(L.other_db, 1) + ",\"other_share\":" + num(L.other_share, 3) +
-         ",\"coherence\":" + num(L.coherence, 2) + ",\"confidence\":" + num(L.confidence, 2);
+         ",\"coherence\":" + num(L.coherence, 2) + ",\"confidence\":" + num(L.confidence, 2) +
+         ",\"age_s\":" + num(age, 1);
   }
   return o + "}}";
 }
