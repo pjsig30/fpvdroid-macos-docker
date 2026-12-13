@@ -12,10 +12,6 @@ video, and:
 - adds an **ELRS 2.4 GHz monitor** (experimental) that finds ExpressLRS radio-control links on the same adapter;
 - tells owners of the **ALFA AWUS036ACH** why that adapter cannot work.
 
-> **Is it hacking?** Not really. Analog FPV video (and HDZero) is broadcast **without encryption**: any receiver
-> tuned to the channel shows the picture, which is exactly how spectator goggles at a race work. Nothing is
-> cracked or bypassed. The clever part is turning a Wi-Fi chip into a receiver that can pick up a video signal.
-> See [the legal note](#legal-note).
 
 ---
 
@@ -232,15 +228,7 @@ c++ -std=c++20 -O2 -Ielrs elrs/tests/elrs_sim_test.cpp elrs/elrs_detect.cpp -o /
 
 ---
 
-## Legal note
 
-- Receiving analog FPV is what spectators, race organisers and pilots' friends do every day, and fpvDROID was made
-  for exactly that. Watch **your own** drones, or others' **with their consent** (e.g. at an event).
-- Recording, sharing or using someone else's transmission without consent may be illegal. In Poland, for example,
-  art. 267 § 3 of the Criminal Code covers using a device to obtain information not intended for you, and radio
-  communications are protected by communications secrecy. Other countries have similar rules.
-- This project is **receive-only**: the chip cannot transmit arbitrary signals, and nothing here jams, takes over
-  or interferes with a drone or its control link.
 
 ---
 
